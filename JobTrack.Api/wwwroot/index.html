@@ -1,0 +1,311 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>JobTrack</title>
+    <style>
+        body {
+            font-family: Arial;
+            background: #f4f6f8;
+            padding: 40px;
+        }
+
+        .box {
+            background: #fff;
+            padding: 20px;
+            max-width: 700px;
+            margin: auto;
+            border-radius: 10px;
+            box-shadow: 0 6px 18px rgba(0,0,0,.08);
+        }
+
+        input, select, textarea, button {
+            width: 100%;
+            padding: 10px;
+            margin: 6px 0;
+            box-sizing: border-box;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 14px;
+        }
+
+        th, td {
+            border-bottom: 1px solid #ddd;
+            padding: 10px;
+            text-align: left;
+        }
+
+        th {
+            background: #fafafa;
+        }
+
+        button {
+            background: #2563eb;
+            color: #fff;
+            border: none;
+            cursor: pointer;
+            border-radius: 6px;
+        }
+
+            button:hover {
+                background: #1e40af;
+            }
+
+        .row {
+            display: flex;
+            gap: 10px;
+        }
+
+            .row > * {
+                flex: 1;
+            }
+
+        .muted {
+            color: #666;
+            font-size: 13px;
+            margin-top: 6px;
+        }
+
+        .topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .danger {
+            background: #dc2626;
+        }
+
+            .danger:hover {
+                background: #b91c1c;
+            }
+    </style>
+</head>
+<body>
+
+    <div class="box">
+        <div class="topbar">
+            <h2 style="margin:0">JobTrack</h2>
+            <button id="logoutBtn" class="danger" style="display:none; width:auto; padding:10px 14px;" onclick="logout()">Logout</button>
+        </div>
+
+        
+        <div id="loginBox">
+            <input id="email" placeholder="Email" />
+            <input id="password" type="password" placeholder="Password" />
+            <button onclick="login()">Login</button>
+            <div class="muted">İpucu: Önce Swagger'dan register yap, sonra buradan login.</div>
+        </div>
+
+        
+        <div id="appBox" style="display:none">
+            <h3 style="margin:14px 0 6px">My Job Applications</h3>
+
+            
+            <div class="row">
+                <input id="companyName" placeholder="Company (e.g. QNB)" />
+                <input id="position" placeholder="Position (e.g. Backend Intern)" />
+            </div>
+
+            <div class="row">
+                <select id="status">
+                    <option value="0">Applied</option>
+                    <option value="1">Interview</option>
+                    <option value="2">Rejected</option>
+                    <option value="3">Accepted</option>
+                </select>
+                <input id="appDate" type="date" />
+            </div>
+
+            <textarea id="notes" placeholder="Notes (optional)"></textarea>
+            <button onclick="addJob()">Add</button>
+
+            
+            <table id="jobTable"></table>
+        </div>
+    </div>
+
+    <script>
+        const API = "/api";
+
+        
+        const loginBox = document.getElementById("loginBox");
+        const appBox = document.getElementById("appBox");
+        const logoutBtn = document.getElementById("logoutBtn");
+
+        const emailEl = document.getElementById("email");
+        const passwordEl = document.getElementById("password");
+
+        const companyEl = document.getElementById("companyName");
+        const positionEl = document.getElementById("position");
+        const statusEl = document.getElementById("status");
+        const dateEl = document.getElementById("appDate");
+        const notesEl = document.getElementById("notes");
+
+        const tableEl = document.getElementById("jobTable");
+
+        
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replaceAll("&", "&amp;")
+                .replaceAll("<", "&lt;")
+                .replaceAll(">", "&gt;")
+                .replaceAll('"', "&quot;")
+                .replaceAll("'", "&#039;");
+        }
+
+        function getToken() {
+            return localStorage.getItem("token");
+        }
+
+        function setLoggedInUI(isLoggedIn) {
+            loginBox.style.display = isLoggedIn ? "none" : "block";
+            appBox.style.display = isLoggedIn ? "block" : "none";
+            logoutBtn.style.display = isLoggedIn ? "inline-block" : "none";
+        }
+
+        async function login() {
+            try {
+                const email = emailEl.value.trim();
+                const password = passwordEl.value;
+
+                if (!email || !password) {
+                    alert("Email ve şifre gir knk");
+                    return;
+                }
+
+                const res = await fetch(`${API}/auth/login`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, password })
+                });
+
+                if (!res.ok) {
+                    const text = await res.text();
+                    alert("Login failed: " + text);
+                    return;
+                }
+
+                const data = await res.json();
+                if (!data.token) {
+                    alert("Token gelmedi. Login response'u kontrol et.");
+                    return;
+                }
+
+                localStorage.setItem("token", data.token);
+                setLoggedInUI(true);
+                await loadJobs();
+            } catch (err) {
+                console.error(err);
+                alert("JS error: " + err);
+            }
+        }
+
+        async function loadJobs() {
+            const token = getToken();
+            if (!token) {
+                setLoggedInUI(false);
+                return;
+            }
+
+            setLoggedInUI(true);
+
+            const res = await fetch(`${API}/jobs`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+
+            if (!res.ok) {
+                const text = await res.text();
+                alert("Jobs load failed: " + text);
+                return;
+            }
+
+            const jobs = await res.json();
+
+            tableEl.innerHTML = `
+          <tr>
+            <th>Company</th>
+            <th>Position</th>
+            <th>Status</th>
+            <th>Date</th>
+          </tr>
+          ${jobs.map(j => `
+            <tr>
+              <td>${escapeHtml(j.companyName)}</td>
+              <td>${escapeHtml(j.position)}</td>
+              <td>${j.status}</td>
+              <td>${escapeHtml((j.applicationDate || "").toString().slice(0, 10))}</td>
+            </tr>
+          `).join("")}
+        `;
+        }
+
+        async function addJob() {
+            try {
+                const token = getToken();
+                if (!token) return alert("Önce login ol knk");
+
+                const companyName = companyEl.value.trim();
+                const position = positionEl.value.trim();
+                const status = Number(statusEl.value);
+                const applicationDate = dateEl.value ? new Date(dateEl.value).toISOString() : null;
+                const notes = notesEl.value.trim() || null;
+
+                if (!companyName || !position) {
+                    alert("Company ve Position boş olmasın");
+                    return;
+                }
+
+                const body = { companyName, position, status, notes };
+                if (applicationDate) body.applicationDate = applicationDate;
+
+                const res = await fetch(`${API}/jobs`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`
+                    },
+                    body: JSON.stringify(body)
+                });
+
+                if (!res.ok) {
+                    const text = await res.text();
+                    alert("Add failed: " + text);
+                    return;
+                }
+
+                
+                companyEl.value = "";
+                positionEl.value = "";
+                statusEl.value = "0";
+                dateEl.value = "";
+                notesEl.value = "";
+
+                await loadJobs();
+            } catch (err) {
+                console.error(err);
+                alert("JS error: " + err);
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem("token");
+            setLoggedInUI(false);
+            location.reload();
+        }
+
+        
+        window.login = login;
+        window.logout = logout;
+        window.addJob = addJob;
+
+        
+        loadJobs();
+    </script>
+
+</body>
+</html>
